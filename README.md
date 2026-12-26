@@ -1,11 +1,11 @@
 # Home Repair Service Hub
 
-A Spring Boot REST API connecting homeowners with local repair services. Currently supports customer profiles and repair request listings backed by PostgreSQL.
+A Spring Boot REST API connecting homeowners with local repair services. Supports customer profiles and repair request listings with validation, pagination, and PostgreSQL persistence.
 
 ## Tech Stack
 
 - Java 17
-- Spring Boot 4.1.2 (Web MVC, Data JPA / Hibernate)
+- Spring Boot 4.1.2 (Web MVC, Data JPA / Hibernate, Bean Validation)
 - PostgreSQL
 
 ## Getting Started
@@ -36,30 +36,46 @@ The API runs at `http://localhost:8080`.
 
 ## API Overview
 
+Collection endpoints support `page` (default `0`, min `0`) and `size` (default `10`, range `1–100`), sorted by ID ascending.
+
 ### Customer Profiles — `/api/profiles`
 
 | Method | Endpoint | Description |
 | :--- | :--- | :--- |
 | `POST` | `/api/profiles` | Create a customer profile |
-| `GET` | `/api/profiles` | List all profiles |
+| `GET` | `/api/profiles?page=0&size=10` | List profiles (paginated) |
 | `GET` | `/api/profiles/{id}` | Get a profile by ID |
 | `PUT` | `/api/profiles/{id}` | Replace a profile |
 | `PATCH` | `/api/profiles/{id}` | Partially update a profile |
-| `GET` | `/api/profiles/search?tag=...` | Search profiles by area tag (case-insensitive) |
+| `GET` | `/api/profiles/search?tag=...&page=0&size=10` | Search profiles by area tag (case-insensitive) |
 
 ### Repair Requests — `/api/listings`
 
 | Method | Endpoint | Description |
 | :--- | :--- | :--- |
 | `POST` | `/api/listings` | Create a repair request |
-| `GET` | `/api/listings` | List all repair requests |
+| `GET` | `/api/listings?page=0&size=10` | List repair requests (paginated) |
 | `GET` | `/api/listings/{id}` | Get a repair request by ID |
 | `PUT` | `/api/listings/{id}` | Replace a repair request |
 | `PATCH` | `/api/listings/{id}` | Partially update a repair request |
-| `GET` | `/api/listings/search?tag=...` | Search listings by category tag (case-insensitive) |
-| `GET` | `/api/listings/by-owner/{ownerId}` | List all requests for a customer |
+| `GET` | `/api/listings/search?tag=...&page=0&size=10` | Search listings by category tag (case-insensitive) |
+| `GET` | `/api/listings/by-owner/{ownerId}?page=0&size=10` | List requests for a customer (paginated) |
 
-> On `PATCH`, omitted or `null` fields are left unchanged. Empty lists and searches return `[]`.
+> On `PATCH`, omitted fields remain unchanged, explicit `null` is rejected (`400`), `[]` clears tags, and `{}` is a no-op.
+
+### Error Format
+
+Errors return a consistent JSON structure:
+```json
+{
+  "status": 400,
+  "message": "Validation failed",
+  "path": "/api/profiles",
+  "errors": {
+    "email": "email must be a valid email address"
+  }
+}
+```
 
 ### Example Requests
 

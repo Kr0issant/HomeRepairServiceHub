@@ -1,6 +1,6 @@
 {
   "info": {
-    "name": "Home Repair Service Hub - Lab 02",
+    "name": "Home Repair Service Hub",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
@@ -23,16 +23,16 @@
           }
         },
         {
-          "name": "List All Profiles",
-          "request": { "method": "GET", "url": "{{baseUrl}}/api/profiles" }
+          "name": "List Profiles (Paginated)",
+          "request": { "method": "GET", "url": "{{baseUrl}}/api/profiles?page=0&size=10" }
         },
         {
           "name": "Get Profile By ID",
           "request": { "method": "GET", "url": "{{baseUrl}}/api/profiles/1" }
         },
         {
-          "name": "Search Profiles By Tag (Mixed Case)",
-          "request": { "method": "GET", "url": "{{baseUrl}}/api/profiles/search?tag=NoRtH-dIsTrIcT" }
+          "name": "Search Profiles By Tag (Paginated)",
+          "request": { "method": "GET", "url": "{{baseUrl}}/api/profiles/search?tag=north-district&page=0&size=10" }
         },
         {
           "name": "Replace Profile (PUT)",
@@ -47,14 +47,38 @@
           }
         },
         {
-          "name": "Patch Profile (PATCH)",
+          "name": "Patch Profile (Partial Update)",
           "request": {
             "method": "PATCH",
             "header": [{ "key": "Content-Type", "value": "application/json" }],
             "url": "{{baseUrl}}/api/profiles/1",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"description\": \"Updated North District resident\",\n  \"name\": null\n}"
+              "raw": "{\n  \"description\": \"Updated North District resident\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Patch Profile Explicit Null (Expect 400)",
+          "request": {
+            "method": "PATCH",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/profiles/1",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": null\n}"
+            }
+          }
+        },
+        {
+          "name": "Invalid Profile Payload (Expect 400)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/profiles",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \" a \",\n  \"email\": \"bad-email\",\n  \"description\": \"hi\",\n  \"areaTags\": [\"   \"]\n}"
             }
           }
         },
@@ -66,9 +90,13 @@
             "url": "{{baseUrl}}/api/profiles",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"name\": \"Sam Clone\",\n  \"email\": \"SAM@example.test\",\n  \"description\": \"Duplicate\",\n  \"areaTags\": [\"north-district\"]\n}"
+              "raw": "{\n  \"name\": \"Sam Clone\",\n  \"email\": \"SAM@example.test\",\n  \"description\": \"Duplicate customer profile\",\n  \"areaTags\": [\"north-district\"]\n}"
             }
           }
+        },
+        {
+          "name": "Invalid Paging (Expect 400)",
+          "request": { "method": "GET", "url": "{{baseUrl}}/api/profiles?page=-1&size=101" }
         }
       ]
     },
@@ -88,20 +116,20 @@
           }
         },
         {
-          "name": "List All Listings",
-          "request": { "method": "GET", "url": "{{baseUrl}}/api/listings" }
+          "name": "List Listings (Paginated)",
+          "request": { "method": "GET", "url": "{{baseUrl}}/api/listings?page=0&size=10" }
         },
         {
           "name": "Get Listing By ID",
           "request": { "method": "GET", "url": "{{baseUrl}}/api/listings/1" }
         },
         {
-          "name": "Search Listings By Tag (Mixed Case)",
-          "request": { "method": "GET", "url": "{{baseUrl}}/api/listings/search?tag=PlUmBiNg" }
+          "name": "Search Listings By Tag (Paginated)",
+          "request": { "method": "GET", "url": "{{baseUrl}}/api/listings/search?tag=plumbing&page=0&size=10" }
         },
         {
-          "name": "Get Listings By Owner ID",
-          "request": { "method": "GET", "url": "{{baseUrl}}/api/listings/by-owner/1" }
+          "name": "Get Listings By Owner ID (Paginated)",
+          "request": { "method": "GET", "url": "{{baseUrl}}/api/listings/by-owner/1?page=0&size=10" }
         },
         {
           "name": "Replace Listing (PUT)",
@@ -116,20 +144,32 @@
           }
         },
         {
-          "name": "Patch Listing (PATCH)",
+          "name": "Patch Listing Clear Tags (PATCH)",
           "request": {
             "method": "PATCH",
             "header": [{ "key": "Content-Type", "value": "application/json" }],
             "url": "{{baseUrl}}/api/listings/1",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"description\": \"Leak stopped temporarily, needs washer replacement\"\n}"
+              "raw": "{\n  \"categoryTags\": []\n}"
             }
           }
         },
         {
           "name": "Unknown Owner (Expect 404)",
           "request": { "method": "GET", "url": "{{baseUrl}}/api/listings/by-owner/999999" }
+        },
+        {
+          "name": "Malformed JSON (Expect 400)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/api/listings",
+            "body": {
+              "mode": "raw",
+              "raw": "{not valid json"
+            }
+          }
         }
       ]
     }
