@@ -1,15 +1,22 @@
 package edu.sst.homerepairservicehub.service;
 
 import edu.sst.homerepairservicehub.dto.CustomerProfileCreateRequest;
+import edu.sst.homerepairservicehub.dto.CustomerProfilePageResponse;
 import edu.sst.homerepairservicehub.dto.CustomerProfilePatchRequest;
 import edu.sst.homerepairservicehub.dto.CustomerProfileReplaceRequest;
 import edu.sst.homerepairservicehub.dto.CustomerProfileResponse;
 import edu.sst.homerepairservicehub.entity.CustomerProfile;
+import edu.sst.homerepairservicehub.exception.CustomerProfileNotFoundException;
+import edu.sst.homerepairservicehub.exception.DuplicateCustomerProfileEmailException;
+import edu.sst.homerepairservicehub.exception.InvalidRequestException;
 import edu.sst.homerepairservicehub.repository.CustomerProfileRepository;
-import org.springframework.http.HttpStatus;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.web.server.ResponseStatusException;
 
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
@@ -31,12 +38,12 @@ public class CustomerProfileService {
     @Transactional
     public CustomerProfileResponse create(CustomerProfileCreateRequest request) {
         if (request == null) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Request body is required");
+            throw new InvalidRequestException("Request body is required");
         }
-        String name = requireNonBlank(request.getName(), "name");
-        String email = requireValidEmail(request.getEmail());
-        String description = requireNonBlank(request.getDescription(), "description");
-        List<String> tags = normalizeTags(request.getAreaTags());
+        String name = validateRequiredText(request.getName(), "name", 2, 100);
+        String email = validateEmail(request.getEmail());
+        String description = validateRequiredText(request.getDescription(), "description", 5, 1000);
+        List<String> tags = validateAndNormalizeTags(request.getAreaTags(), "areaTags");
 
         ensureUniqueEmail(null, email);
 
@@ -46,37 +53,38 @@ public class CustomerProfileService {
         profile.setDescription(description);
         profile.setAreaTags(tags);
 
-        return toResponse(customerProfileRepository.save(profile));
+        return toResponse(saveWithEmailConstraint(profile, email));
     }
 
     @Transactional(readOnly = true)
-    public List<CustomerProfileResponse> findAll() {
-        return customerProfileRepository.findAll().stream()
-                .map(this::toResponse)
-                .toList();
+    public CustomerProfilePageResponse findAll(int page, int size) {
+        Pageable pageable = buildPageable(page, size);
+        Page<CustomerProfileResponse> mapped = customerProfileRepository.findAll(pageable)
+                .map(this::toResponse);
+        return CustomerProfilePageResponse.of(mapped);
     }
 
     @Transactional(readOnly = true)
     public CustomerProfileResponse findById(Long id) {
+        validatePositiveId(id, "id");
         CustomerProfile profile = customerProfileRepository.findById(id)
-                .orElseThrow(() -> new ResponseStatusException(
-                        HttpStatus.NOT_FOUND, "CustomerProfile not found: " + id));
+                .orElseThrow(() -> new CustomerProfileNotFoundException(id));
         return toResponse(profile);
     }
 
     @Transactional
     public CustomerProfileResponse replace(Long id, CustomerProfileReplaceRequest request) {
+        validatePositiveId(id, "id");
         if (request == null) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Request body is required");
+            throw new InvalidRequestException("Request body is required");
         }
         CustomerProfile existing = customerProfileRepository.findById(id)
-                .orElseThrow(() -> new ResponseStatusException(
-                        HttpStatus.NOT_FOUND, "CustomerProfile not found: " + id));
+                .orElseThrow(() -> new CustomerProfileNotFoundException(id));
 
-        String name = requireNonBlank(request.getName(), "name");
-        String email = requireValidEmail(request.getEmail());
-        String description = requireNonBlank(request.getDescription(), "description");
-        List<String> tags = normalizeTags(request.getAreaTags());
+        String name = validateRequiredText(request.getName(), "name", 2, 100);
+        String email = validateEmail(request.getEmail());
+        String description = validateRequiredText(request.getDescription(), "description", 5, 1000);
+        List<String> tags = validateAndNormalizeTags(request.getAreaTags(), "areaTags");
 
         ensureUniqueEmail(id, email);
 
@@ -85,79 +93,124 @@ public class CustomerProfileService {
         existing.setDescription(description);
         existing.setAreaTags(tags);
 
-        return toResponse(customerProfileRepository.save(existing));
+        return toResponse(saveWithEmailConstraint(existing, email));
     }
 
     @Transactional
     public CustomerProfileResponse patch(Long id, CustomerProfilePatchRequest request) {
+        validatePositiveId(id, "id");
         if (request == null) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Request body is required");
+            throw new InvalidRequestException("Request body is required");
         }
         CustomerProfile existing = customerProfileRepository.findById(id)
-                .orElseThrow(() -> new ResponseStatusException(
-                        HttpStatus.NOT_FOUND, "CustomerProfile not found: " + id));
+                .orElseThrow(() -> new CustomerProfileNotFoundException(id));
 
-        if (request.getName() != null) {
-            existing.setName(requireNonBlank(request.getName(), "name"));
+        String updatedEmail = existing.getEmail();
+
+        if (request.hasField("name")) {
+            if (request.getName() == null) {
+                throw new InvalidRequestException("name", "name must not be null");
+            }
+            existing.setName(validateRequiredText(request.getName(), "name", 2, 100));
         }
-        if (request.getEmail() != null) {
-            String email = requireValidEmail(request.getEmail());
-            ensureUniqueEmail(id, email);
-            existing.setEmail(email);
+        if (request.hasField("email")) {
+            if (request.getEmail() == null) {
+                throw new InvalidRequestException("email", "email must not be null");
+            }
+            updatedEmail = validateEmail(request.getEmail());
+            ensureUniqueEmail(id, updatedEmail);
+            existing.setEmail(updatedEmail);
         }
-        if (request.getDescription() != null) {
-            existing.setDescription(requireNonBlank(request.getDescription(), "description"));
+        if (request.hasField("description")) {
+            if (request.getDescription() == null) {
+                throw new InvalidRequestException("description", "description must not be null");
+            }
+            existing.setDescription(validateRequiredText(request.getDescription(), "description", 5, 1000));
         }
-        if (request.getAreaTags() != null) {
-            existing.setAreaTags(normalizeTags(request.getAreaTags()));
+        if (request.hasField("areaTags")) {
+            if (request.getAreaTags() == null) {
+                throw new InvalidRequestException("areaTags", "areaTags must not be null (use [] to clear tags)");
+            }
+            existing.setAreaTags(validateAndNormalizeTags(request.getAreaTags(), "areaTags"));
         }
 
-        return toResponse(customerProfileRepository.save(existing));
+        return toResponse(saveWithEmailConstraint(existing, updatedEmail));
     }
 
     @Transactional(readOnly = true)
-    public List<CustomerProfileResponse> searchByTag(String tag) {
-        String trimmed = requireNonBlank(tag, "tag");
-        return customerProfileRepository.findDistinctByTag(trimmed).stream()
-                .map(this::toResponse)
-                .toList();
+    public CustomerProfilePageResponse searchByTag(String tag, int page, int size) {
+        String trimmed = validateRequiredText(tag, "tag", 1, 40);
+        Pageable pageable = buildPageable(page, size);
+        Page<CustomerProfileResponse> mapped = customerProfileRepository.findDistinctByTag(trimmed, pageable)
+                .map(this::toResponse);
+        return CustomerProfilePageResponse.of(mapped);
+    }
+
+    private Pageable buildPageable(int page, int size) {
+        if (page < 0) {
+            throw new InvalidRequestException("page", "page must be greater than or equal to 0");
+        }
+        if (size < 1 || size > 100) {
+            throw new InvalidRequestException("size", "size must be between 1 and 100");
+        }
+        return PageRequest.of(page, size, Sort.by(Sort.Direction.ASC, "id"));
+    }
+
+    private CustomerProfile saveWithEmailConstraint(CustomerProfile profile, String email) {
+        try {
+            return customerProfileRepository.saveAndFlush(profile);
+        } catch (DataIntegrityViolationException ex) {
+            throw new DuplicateCustomerProfileEmailException(email);
+        }
     }
 
     private void ensureUniqueEmail(Long currentId, String email) {
         customerProfileRepository.findByEmailIgnoreCase(email)
                 .filter(found -> !found.getId().equals(currentId))
                 .ifPresent(found -> {
-                    throw new ResponseStatusException(
-                            HttpStatus.CONFLICT, "Contact email already in use: " + email);
+                    throw new DuplicateCustomerProfileEmailException(email);
                 });
     }
 
-    private String requireNonBlank(String value, String fieldName) {
-        if (value == null || value.isBlank()) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, fieldName + " must not be blank");
+    private void validatePositiveId(Long id, String fieldName) {
+        if (id == null || id <= 0) {
+            throw new InvalidRequestException(fieldName, fieldName + " must be a positive integer");
         }
-        return value.trim();
     }
 
-    private String requireValidEmail(String email) {
-        String trimmed = requireNonBlank(email, "email");
-        if (!EMAIL_PATTERN.matcher(trimmed).matches()) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid email format: " + trimmed);
+    private String validateRequiredText(String value, String fieldName, int minLen, int maxLen) {
+        if (value == null || value.isBlank()) {
+            throw new InvalidRequestException(fieldName, fieldName + " must not be blank");
+        }
+        String trimmed = value.trim();
+        if (trimmed.length() < minLen || trimmed.length() > maxLen) {
+            throw new InvalidRequestException(
+                    fieldName,
+                    fieldName + " must be between " + minLen + " and " + maxLen + " characters after trimming"
+            );
         }
         return trimmed;
     }
 
-    private List<String> normalizeTags(List<String> rawTags) {
-        if (rawTags == null || rawTags.isEmpty()) {
-            return new ArrayList<>();
+    private String validateEmail(String email) {
+        String trimmed = validateRequiredText(email, "email", 1, 254);
+        if (!EMAIL_PATTERN.matcher(trimmed).matches()) {
+            throw new InvalidRequestException("email", "email must be a valid email address");
+        }
+        return trimmed;
+    }
+
+    private List<String> validateAndNormalizeTags(List<String> rawTags, String fieldName) {
+        if (rawTags == null) {
+            throw new InvalidRequestException(fieldName, fieldName + " is required");
+        }
+        if (rawTags.size() > 10) {
+            throw new InvalidRequestException(fieldName, fieldName + " must contain at most 10 tags");
         }
         Set<String> seen = new LinkedHashSet<>();
         List<String> normalized = new ArrayList<>();
         for (String raw : rawTags) {
-            if (raw == null || raw.isBlank()) {
-                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "areaTags must not contain blank values");
-            }
-            String trimmed = raw.trim();
+            String trimmed = validateRequiredText(raw, fieldName, 1, 40);
             if (seen.add(trimmed.toLowerCase())) {
                 normalized.add(trimmed);
             }
